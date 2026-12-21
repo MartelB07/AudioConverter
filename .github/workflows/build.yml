@@ -1,0 +1,107 @@
+# Builds and tests AudioConverter on Windows, macOS and Linux.
+#
+# - Every push / pull request: build + run the test suite on all three systems.
+# - "Update binaries" (run manually from the Actions tab): builds release programs and
+#   commits them into bin/windows-x64 and bin/macos-universal, so people who download
+#   the repository get ready-to-run programs.
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      update_binaries:
+        description: "Commit freshly built programs into bin/"
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+            exe: audioconv.exe
+          - os: macos-latest
+            name: macos-universal
+            exe: audioconv
+          - os: ubuntu-latest
+            name: linux-x64
+            exe: audioconv
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          else
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          fi
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Smoke test the program
+        shell: bash
+        run: |
+          exe=$(find build -name "${{ matrix.exe }}" -type f | head -n 1)
+          "$exe" --version
+          "$exe" tests/media/aac_lc.mp4 -o smoke.mp3 -y
+          "$exe" tests/media/ac3_51_cpl.ac3 -o smoke.m4a -y
+          "$exe" --info smoke.mp3 smoke.m4a
+
+      - name: Check macOS binary is universal
+        if: runner.os == 'macOS'
+        run: lipo -info build/audioconv
+
+      - name: Collect program
+        shell: bash
+        run: |
+          mkdir -p dist/${{ matrix.name }}
+          exe=$(find build -name "${{ matrix.exe }}" -type f | head -n 1)
+          cp "$exe" dist/${{ matrix.name }}/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audioconv-${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+
+  update-binaries:
+    if: github.event_name == 'workflow_dispatch' && inputs.update_binaries
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Copy programs into bin/
+        run: |
+          mkdir -p bin/windows-x64 bin/macos-universal
+          cp artifacts/audioconv-windows-x64/audioconv.exe bin/windows-x64/
+          cp artifacts/audioconv-macos-universal/audioconv bin/macos-universal/
+          chmod +x bin/macos-universal/audioconv audioconv.sh
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bin/windows-x64/audioconv.exe bin/macos-universal/audioconv
+          git update-index --chmod=+x bin/macos-universal/audioconv audioconv.sh
+          if git diff --cached --quiet; then
+            echo "Programs unchanged."
+          else
+            git commit -m "Update prebuilt programs [skip ci]"
+            git push
+          fi

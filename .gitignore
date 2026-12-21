@@ -1,0 +1,9 @@
+# Build output (the shipped programs live in bin/, which IS committed)
+build*/
+cmake-build-*/
+*.partial
+
+# IDE
+.idea/
+.vscode/
+.DS_Store

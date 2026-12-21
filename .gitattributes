@@ -1,0 +1,15 @@
+# Line endings: the macOS launcher must keep LF, the Windows one CRLF.
+*.sh            text eol=lf
+*.bat           text eol=crlf
+*.cpp           text eol=lf
+*.h             text eol=lf
+*.c             text eol=lf
+*.md            text eol=lf
+CMakeLists.txt  text eol=lf
+*.yml           text eol=lf
+
+# Prebuilt programs and test media are binary.
+bin/**          binary
+tests/media/**  binary
+*.exe           binary
+*.dll           binary
